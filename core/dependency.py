@@ -24,20 +24,16 @@ class Dependency:
         self.config = config
         self.lastError: str | None = None
 
-    def getInstalledVendorPackages(self, vendorDir: str) -> dict[str, str]:
+    def getInstalledVendorPackages(self) -> dict[str, str]:
         '''
         扫描 vendor 目录下的 .dist-info，获取已安装包的名称与版本映射表
         返回格式: {'numpy': '2.5.2', 'requests': '2.31.0'}
-
-        Args:
-            vendorDir (str): vendor 目录路径
         '''
         installed: dict[str, str] = {}
-        vendorPath = Path(vendorDir)
-        if not vendorPath.exists():
+        if not constants.Path.vendorDir.exists():
             return installed
 
-        distributions = Distribution.discover(path=[str(vendorPath)])
+        distributions = Distribution.discover(path=[constants.Path.vendorDir.as_posix()])
         for dist in distributions:
             pkgName = dist.metadata['Name'].lower()
             pkgVersion = dist.version
@@ -45,7 +41,7 @@ class Dependency:
 
         return installed
 
-    def collectAndInstallPluginDependencies(self, extensionsDir: str, logCallback: Callable[[str, str], None]) -> bool:
+    def collectAndInstallPluginDependencies(self, logCallback: Callable[[str, str], None]) -> bool:
         '''
         扫描所有插件的 requirements.txt，进行预检；仅在缺失或版本不匹配时增量安装
         '''
@@ -54,16 +50,14 @@ class Dependency:
         def log(msg: str, level: str = 'INFO'):
             logCallback(msg, level)
 
-        vendorDir = constants.Path.vendor
-        if not os.path.exists(vendorDir):
-            os.makedirs(vendorDir, exist_ok=True)
+        os.makedirs(constants.Path.extensionsDir, exist_ok=True)
 
         allRequirements: set[str] = set()
-        if os.path.exists(extensionsDir):
-            for folder in os.listdir(extensionsDir):
-                pluginDir = os.path.join(extensionsDir, folder)
-                reqFile = os.path.join(pluginDir, 'requirements.txt')
-                if os.path.isdir(pluginDir) and os.path.exists(reqFile):
+        if constants.Path.extensionsDir.exists():
+            for folder in constants.Path.extensionsDir.iterdir():
+                pluginDir = constants.Path.extensionsDir / folder
+                reqFile = pluginDir / 'requirements.txt'
+                if pluginDir.is_dir() and reqFile.exists():
                     with open(reqFile, 'r', encoding='utf-8') as f:
                         for line in f:
                             line = line.strip()
@@ -79,7 +73,7 @@ class Dependency:
             level='INFO',
         )
 
-        installedVendorPkgs = self.getInstalledVendorPackages(vendorDir)
+        installedVendorPkgs = self.getInstalledVendorPackages()
 
         missingOrOutdatedReqs: list[str] = []
         for reqStr in allRequirements:
@@ -126,21 +120,19 @@ class Dependency:
 
         tmpReqPath = None
         try:
-            with tempfile.NamedTemporaryFile(
-                mode='w+', delete=False, suffix='_req.txt', encoding='utf-8'
-            ) as tmp:
+            with tempfile.NamedTemporaryFile(mode='w+', delete=False, suffix='_req.txt', encoding='utf-8') as tmp:
                 tmp.write('\n'.join(missingOrOutdatedReqs))
-                tmpReqPath = tmp.name
+                tmpReqPath = Path(tmp.name)
 
-            pythonPath = constants.Path.pythonEmbed if constants.Path.isPackaged else sys.executable
+            pythonFile = constants.Path.pythonEmbedFile.as_posix() if constants.Path.isPackaged else sys.executable
             cmd = [
-                pythonPath,
+                pythonFile,
                 '-m',
                 'pip',
                 'install',
                 '-v',
                 '--target',
-                vendorDir,
+                constants.Path.vendorDir.as_posix(),
                 '--upgrade',
             ]
 
@@ -160,7 +152,7 @@ class Dependency:
             else:
                 log('未配置或留空网络代理，将直接进行连接', level='INFO')
 
-            cmd.extend(['-r', tmpReqPath])
+            cmd.extend(['-r', tmpReqPath.as_posix()])
 
             process = subprocess.Popen(
                 cmd,
@@ -222,7 +214,7 @@ class Dependency:
             self.lastError = errMsg
             return False
         finally:
-            if tmpReqPath and os.path.exists(tmpReqPath):
+            if tmpReqPath and tmpReqPath.exists():
                 try:
                     os.remove(tmpReqPath)
                 except OSError:

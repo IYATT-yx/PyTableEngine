@@ -7,28 +7,28 @@ copyright: Copyright (c) 2026 IYATT-yx.
 '''
 import configparser
 import os
+from pathlib import Path
 
 from core import constants
 
 class Config:
     '''统一配置管理器'''
 
-    def __init__(self, configPath=constants.Path.config):
-        self.configPath = configPath
+    def __init__(self, configFile: Path=constants.Path.configFile):
+        self.configFile = configFile
         self.config = configparser.ConfigParser()
         self.loadConfig()
 
     def loadConfig(self):
         '''加载配置文件，不存在则自动生成初始模板'''
-        if os.path.exists(self.configPath):
-            self.config.read(self.configPath, encoding='utf-8')
+        if self.configFile.exists():
+            self.config.read(self.configFile, encoding='utf-8')
         else:
             self.generateDefaultConfig()
 
     def generateDefaultConfig(self):
         '''自动生成默认 config.ini'''
-        parentDir = os.path.dirname(self.configPath)
-        os.makedirs(parentDir, exist_ok=True)
+        os.makedirs(self.configFile.parent, exist_ok=True)
 
         self.config['pip'] = {
             'pypi': constants.Site.pypi,
@@ -38,12 +38,12 @@ class Config:
             'repo_index': '',
             'proxy': ''
         }
-        self.config['disabled_plugins'] = {}
+        self.config[constants.Config.disabledPlugins] = {}
         self.save()
 
     def save(self):
         '''持久化保存至 config.ini'''
-        with open(self.configPath, 'w', encoding='utf-8') as f:
+        with open(self.configFile, 'w', encoding='utf-8') as f:
             self.config.write(f)
 
     def getCleanOption(self, section, option):
@@ -55,18 +55,18 @@ class Config:
 
     def getDisabledPlugins(self):
         '''获取被禁用的插件字典列表'''
-        if self.config.has_section('disabled_plugins'):
-            return dict(self.config.items('disabled_plugins'))
+        if self.config.has_section(constants.Config.disabledPlugins):
+            return dict(self.config.items(constants.Config.disabledPlugins))
         return {}
 
     def setDisabledPlugins(self, pluginId:str, isDisabled:bool):
         '''设置插件禁用状态'''
-        if not self.config.has_section('disabled_plugins'):
-            self.config.add_section('disabled_plugins')
+        if not self.config.has_section(constants.Config.disabledPlugins):
+            self.config.add_section(constants.Config.disabledPlugins)
 
         if isDisabled:
-            self.config.set('disabled_plugins', pluginId, 'true')
+            self.config.set(constants.Config.disabledPlugins, pluginId, 'true')
         else:
-            self.config.remove_option('disabled_plugins', pluginId)
+            self.config.remove_option(constants.Config.disabledPlugins, pluginId)
 
         self.save()

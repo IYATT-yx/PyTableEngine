@@ -10,57 +10,54 @@ import os
 import sys
 import multiprocessing
 import inspect
+from pathlib import Path
 
 import pythoncom
 import win32com.client
 
 from core import constants
 
-def pluginRunnerTask(pluginDirPath: str, pluginFolderName: str, progId: str, logQueue: multiprocessing.Queue[dict[str, str | int]]):
+def pluginRunnerTask(pluginDirPath: Path, pluginFolderName: str, progId: str, logQueue: multiprocessing.Queue[dict[str, str | int]]):
     '''独立子进程：执行插件的具体逻辑'''
     pythoncom.CoInitialize()
     try:
         # 设置依赖隔离
-        vendorDir = constants.Path.vendor
-        if os.path.exists(vendorDir):
-            # 优先加入 Python 模块搜索路径
-            sys.path.insert(0, vendorDir)
+        vendorDir = constants.Path.vendorDir
+        if vendorDir.exists():
+            sys.path.insert(0, vendorDir.as_posix())
 
-            # --- 兼容 Windows 平台下 C 扩展及 DLL 动态库加载 ---
             # 注册 vendor 根目录
             if hasattr(os, 'add_dll_directory'):
                 try:
-                    os.add_dll_directory(vendorDir)
+                    os.add_dll_directory(vendorDir.as_posix())
                 except Exception:
                     pass
 
             # 自动检索并注册所有的 *.libs 目录（如 numpy.libs）
             for item in os.listdir(vendorDir):
                 if item.endswith('.libs'):
-                    libsDir = os.path.join(vendorDir, item)
+                    libsDir = vendorDir / item
                     if os.path.isdir(libsDir):
                         if hasattr(os, 'add_dll_directory'):
                             try:
-                                os.add_dll_directory(libsDir)
+                                os.add_dll_directory(libsDir.as_posix())
                             except Exception:
                                 pass
                         os.environ['PATH'] = (
-                            libsDir + os.path.pathsep + os.environ.get('PATH', '')
+                            libsDir.as_posix() + os.path.pathsep + os.environ.get('PATH', '')
                         )
 
             # 注册 bin 目录（若存在 DLL 或可执行依赖）
-            binDir = os.path.join(vendorDir, 'bin')
-            if os.path.exists(binDir) and os.path.isdir(binDir):
+            binDir = vendorDir / 'bin'
+            if binDir.exists() and binDir.is_dir():
                 if hasattr(os, 'add_dll_directory'):
                     try:
-                        os.add_dll_directory(binDir)
+                        os.add_dll_directory(binDir.as_posix())
                     except Exception:
                         pass
-                os.environ['PATH'] = (
-                    binDir + os.path.pathsep + os.environ.get('PATH', '')
-                )
+                os.environ['PATH'] = (binDir.as_posix() + os.path.pathsep + os.environ.get('PATH', ''))
 
-        sys.path.insert(0, pluginDirPath)
+        sys.path.insert(0, pluginDirPath.as_posix())
 
         # 获取 COM 句柄
         try:
@@ -83,17 +80,13 @@ def pluginRunnerTask(pluginDirPath: str, pluginFolderName: str, progId: str, log
             comApp.Visible = True
 
         # 加载插件入口模组
-        pydPath = os.path.join(pluginDirPath, f'{pluginFolderName}.pyd')
-        pyPath = os.path.join(pluginDirPath, f'{pluginFolderName}.py')
-        targetEntry = (
-            pydPath
-            if os.path.exists(pydPath)
-            else (pyPath if os.path.exists(pyPath) else None)
-        )
+        pydPath = pluginDirPath / f'{pluginFolderName}.pyd'
+        pyPath = pluginDirPath / f'{pluginFolderName}.py'
+        targetEntry = (pydPath if pydPath.exists() else (pyPath if pyPath.exists() else None))
 
         if not targetEntry:
             raise FileNotFoundError(
-                f'未在 [{pluginDirPath}] 目录下找到入口文件 {pluginFolderName}.py 或 .pyd'
+                f'未在 [{pluginDirPath.as_posix()}] 目录下找到入口文件 {pluginFolderName}.py 或 .pyd'
             )
 
         moduleName = pluginFolderName

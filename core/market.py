@@ -13,6 +13,7 @@ import time
 import urllib.request
 from contextlib import contextmanager
 from typing import Callable, Generator, Optional
+from pathlib import Path
 
 from dulwich import porcelain
 
@@ -62,7 +63,7 @@ class Market:
             log('网络代理设置: 直连 (未配置)', level='INFO')
 
         cacheFilePath = constants.Path.repositoryIndexFile
-        tempFilePath = cacheFilePath + '.tmp'
+        tempFilePath = cacheFilePath.with_suffix('.tmp')
         startTime = time.time()
 
         try:
@@ -102,7 +103,7 @@ class Market:
             self.lastError = errMsg
 
         # 出现异常时清理遗留的临时文件
-        if os.path.exists(tempFilePath):
+        if tempFilePath.exists():
             try:
                 os.remove(tempFilePath)
             except OSError:
@@ -121,7 +122,7 @@ class Market:
                 logCallback(msg, level)
 
         cacheFilePath = constants.Path.repositoryIndexFile
-        if not os.path.exists(cacheFilePath):
+        if not cacheFilePath.exists():
             errMsg = '本地暂无插件索引缓存文件'
             log(errMsg, level='WARNING')
             self.lastError = errMsg
@@ -211,12 +212,7 @@ class Market:
                 else:
                     os.environ.pop(env_key, None)
 
-    def installPlugin(
-        self,
-        pluginId: str,
-        pluginInfo: dict,
-        logCallback: Optional[Callable[[str, str], None]] = None
-    ) -> bool:
+    def installPlugin(self, pluginId: str, pluginInfo: dict, logCallback: Optional[Callable[[str, str], None]] = None) -> bool:
         '''
         使用纯 Python (Dulwich) 执行 Git 协议克隆与完整性校验
         '''
@@ -225,9 +221,9 @@ class Market:
             if logCallback:
                 logCallback(msg, level)
 
-        repoUrl = pluginInfo.get('repoUrl', '').rstrip('/')
-        commitHash = pluginInfo.get('commitHash', '')
-        entryFile = pluginInfo.get('entryFile', '')
+        repoUrl: str = pluginInfo.get('repoUrl', '').rstrip('/')
+        commitHash: str = pluginInfo.get('commitHash', '')
+        entryFile: str = pluginInfo.get('entryFile', '')
 
         log(f'准备安装插件 [{pluginId}]', level='INFO')
         log(f'  ├─ 目标仓库: {repoUrl}', level='INFO')
@@ -241,7 +237,7 @@ class Market:
             return False
 
         gitUrl = repoUrl if repoUrl.endswith('.git') else f'{repoUrl}.git'
-        targetPluginDir = os.path.join(constants.Path.extensions, pluginId)
+        targetPluginDir = constants.Path.extensionsDir / pluginId
 
         proxyUrl = self._getProxyUrl()
         if proxyUrl:
@@ -249,12 +245,12 @@ class Market:
 
         startTime = time.time()
         try:
-            # 1. 清理本地同名插件目录
-            if os.path.exists(targetPluginDir):
-                log(f'发现同名本地目录，清理中: {targetPluginDir}', level='INFO')
+            # 清理本地同名插件目录
+            if targetPluginDir.exists():
+                log(f'发现同名本地目录，清理中: {targetPluginDir.as_posix()}', level='INFO')
                 shutil.rmtree(targetPluginDir, ignore_errors=True)
 
-            # 2. 执行 Git 克隆
+            # 执行 Git 克隆
             log(f'开始从远程仓库 [{gitUrl}] 克隆数据对象...', level='INFO')
             with self._temporaryOpener():
                 repo = porcelain.clone(
@@ -265,7 +261,7 @@ class Market:
             cloneTime = time.time() - startTime
             log(f'Git 仓库对象树下载完毕 (耗时 {cloneTime:.2f}s)', level='INFO')
 
-            # 3. 校验并切换提交
+            # 校验并切换提交
             commitHashBytes = commitHash.encode('utf-8')
             if commitHashBytes not in repo:
                 raise ValueError(f'仓库中未找到目标 CommitHash: [{commitHash}]')
@@ -273,19 +269,19 @@ class Market:
             porcelain.reset(repo, mode='hard', treeish=commitHashBytes)
             log(f'工作区已硬重置至 Commit: {commitHash[:7]}', level='INFO')
 
-            # 4. 入口文件是否存在
-            entryPath = os.path.join(targetPluginDir, entryFile)
-            if not os.path.exists(entryPath):
+            # 入口文件是否存在
+            entryPath: Path = targetPluginDir / entryFile
+            if not entryPath.exists():
                 raise ValueError(f'插件完整性校验失败: 目标路径未发现入口文件 [{entryFile}]')
             log(f'入口文件校验通过: {entryFile}', level='INFO')
 
-            # 5. 清理 .git 目录
-            gitDir = os.path.join(targetPluginDir, '.git')
-            if os.path.exists(gitDir):
+            # 清理 .git 目录
+            gitDir = targetPluginDir / '.git'
+            if gitDir.exists():
                 shutil.rmtree(gitDir, ignore_errors=True)
                 log('已自动清理内部 .git 隐藏版本库文件以节省空间的体积', level='INFO')
 
-            metaPath = os.path.join(targetPluginDir, 'install_meta.json')
+            metaPath = targetPluginDir / 'install_meta.json'
             try:
                 with open(metaPath, 'w', encoding='utf-8') as f:
                     json.dump({
@@ -306,6 +302,6 @@ class Market:
             errMsg = f'安装插件 [{pluginId}] 失败 (耗时 {totalTime:.2f}s): {e}'
             log(errMsg, level='ERROR')
             self.lastError = errMsg
-            if os.path.exists(targetPluginDir):
+            if targetPluginDir.exists():
                 shutil.rmtree(targetPluginDir, ignore_errors=True)
             return False

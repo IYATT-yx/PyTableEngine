@@ -16,6 +16,7 @@ from tkinter import messagebox, ttk
 import inspect
 import subprocess
 import json
+from pathlib import Path
 import datetime
 
 import pythoncom
@@ -30,18 +31,23 @@ from core.dependency import Dependency
 from core.logger import AppLogger
 from core.runner import pluginRunnerTask
 from core.market import Market
+from core import utils
 
 class MainWindow:
     '''Tkinter 主界面管理类'''
 
     def __init__(self, root: tk.Tk):
         self.root = root
-        os.makedirs(constants.Path.cache, exist_ok=True)
+        self.extensionsDir = constants.Path.extensionsDir
+        self.logFile = constants.Path.logFile
+        self.vendorDir = constants.Path.vendorDir
+        
+        os.makedirs(constants.Path.cacheDir, exist_ok=True)
         self.root.title(
             f'PyTableEngine 思能快表引擎 by IYATT-yx {buildTime}'
         )
         self.root.geometry('880x580')
-        iconPath = os.path.join(constants.Path.appDir, 'icon.ico')
+        iconPath = constants.Path.appDir / 'icon.ico'
         self.root.iconbitmap(iconPath)
 
         self.setupVendorPath()
@@ -63,7 +69,6 @@ class MainWindow:
         self.marketPluginsData = {}  # 存储远端拉取到的市场插件原始数据
         self.activeProcess = None
         self.logQueue = multiprocessing.Queue()
-        self.configPath = constants.Path.config
 
         # 初始化 UI 组件
         self.initUiComponents()
@@ -115,11 +120,10 @@ class MainWindow:
         '''
         获取本地已安装插件的市场元数据 (由 market.py 在安装时写入)
         '''
-        # 将 manifest.json 修改为 install_meta.json
-        metaPath = os.path.join(constants.Path.extensions, pluginId, 'install_meta.json')
-        if os.path.exists(metaPath):
+        metaFile = self.extensionsDir / pluginId / 'install_meta.json'
+        if metaFile.exists():
             try:
-                with open(metaPath, 'r', encoding='utf-8') as f:
+                with open(metaFile, 'r', encoding='utf-8') as f:
                     return json.load(f)
             except Exception:
                 pass
@@ -129,8 +133,8 @@ class MainWindow:
         '''
         基于 Commit Hash 判定插件状态
         '''
-        pluginDir = os.path.join(constants.Path.extensions, pluginId)
-        if not os.path.exists(pluginDir):
+        pluginDir = self.extensionsDir / pluginId
+        if not pluginDir.exists():
             return '未安装'
 
         localMeta = self._getLocalPluginMeta(pluginId)
@@ -149,39 +153,38 @@ class MainWindow:
 
     def setupVendorPath(self):
         '''给主进程挂载 vendor 目录及 Windows DLL 路径'''
-        vendorDir = constants.Path.vendor
-        if os.path.exists(vendorDir):
-            if vendorDir not in sys.path:
-                sys.path.insert(0, vendorDir)
+        if self.vendorDir.exists():
+            if not utils.isInSysPath(self.vendorDir):
+                sys.path.insert(0, self.vendorDir.as_posix())
 
             # 挂载 DLL 路径（针对 NumPy/SciPy 等 C 扩展）
             if hasattr(os, 'add_dll_directory'):
                 try:
-                    os.add_dll_directory(vendorDir)
+                    os.add_dll_directory(self.vendorDir.as_posix())
                 except Exception:
                     pass
 
-            for item in os.listdir(vendorDir):
-                if item.endswith('.libs'):
-                    libsDir = os.path.join(vendorDir, item)
+            for item in self.vendorDir.iterdir():
+                if item.as_posix().endswith('.libs'):
+                    libsDir = self.vendorDir / item
                     if os.path.isdir(libsDir):
                         if hasattr(os, 'add_dll_directory'):
                             try:
-                                os.add_dll_directory(libsDir)
+                                os.add_dll_directory(libsDir.as_posix())
                             except Exception:
                                 pass
-                        if libsDir not in os.environ.get('PATH', ''):
-                            os.environ['PATH'] = libsDir + os.path.pathsep + os.environ.get('PATH', '')
+                        if not utils.isInSystemPath(libsDir):
+                            os.environ['PATH'] = libsDir.as_posix() + os.path.pathsep + os.environ.get('PATH', '')
 
-            binDir = os.path.join(vendorDir, 'bin')
-            if os.path.exists(binDir) and os.path.isdir(binDir):
+            binDir = self.vendorDir / 'bin'
+            if binDir.exists() and binDir.is_dir():
                 if hasattr(os, 'add_dll_directory'):
                     try:
-                        os.add_dll_directory(binDir)
+                        os.add_dll_directory(binDir.as_posix())
                     except Exception:
                         pass
-                if binDir not in os.environ.get('PATH', ''):
-                    os.environ['PATH'] = binDir + os.path.pathsep + os.environ.get('PATH', '')
+                if not utils.isInSystemPath(binDir):
+                    os.environ['PATH'] = binDir.as_posix() + os.path.pathsep + os.environ.get('PATH', '')
 
     def setUiInteractive(self, enabled: bool):
         '''
@@ -211,8 +214,6 @@ class MainWindow:
     def processDependenciesAndScan(self):
         self.setUiInteractive(False)
         self.appendLog('正在准备检查插件依赖项...', level='INFO')
-
-        extensionsDir = constants.Path.extensions
 
         def workerTask():
             def logCallback(msg: str, level: str='INFO'):
@@ -249,9 +250,7 @@ class MainWindow:
 
             try:
                 logCallback('开始检查插件依赖项...', level='INFO')
-                isSuccess = self.depManager.collectAndInstallPluginDependencies(
-                    extensionsDir, logCallback
-                )
+                isSuccess = self.depManager.collectAndInstallPluginDependencies(logCallback)
                 self.showIndexPlugins()
             except Exception as err:
                 errorMsg = str(err)
@@ -676,26 +675,22 @@ class MainWindow:
 
     def openExtensionsDir(self):
         '''一键打开本地插件所在的文件夹'''
-        extPath = constants.Path.extensions
-        
-        os.makedirs(extPath, exist_ok=True)
+        os.makedirs(self.extensionsDir, exist_ok=True)
             
         try:
-            os.startfile(extPath)
+            os.startfile(self.extensionsDir)
         except Exception as e:
             self.appendLog(f"无法打开插件目录: {e}", level='ERROR')
             messagebox.showerror("错误", f"无法打开插件目录:\n{e}", parent=self.root)
 
     def openLogFile(self):
         '''一键打开本地日志文件'''
-        logPath = constants.Path.log
-        
-        if not os.path.exists(logPath):
+        if not self.logFile.exists():
             messagebox.showwarning("提示", "当前还没有生成日志文件。", parent=self.root)
             return
             
         try:
-            os.startfile(logPath)
+            os.startfile(self.logFile)
         except Exception as e:
             self.appendLog(f"无法打开日志文件: {e}", level='ERROR')
             messagebox.showerror("错误", f"无法打开日志文件:\n{e}", parent=self.root)
@@ -881,24 +876,22 @@ class MainWindow:
 
     def scanPlugins(self):
         self.loadedPlugins.clear()
-        extensionsDir = constants.Path.extensions
-        if not os.path.exists(extensionsDir):
-            os.makedirs(extensionsDir, exist_ok=True)
+        os.makedirs(self.extensionsDir, exist_ok=True)
 
         disabledMap = self.config.getDisabledPlugins()
 
-        for folder in os.listdir(extensionsDir):
-            pluginDir = os.path.join(extensionsDir, folder)
-            if not os.path.isdir(pluginDir):
+        for pluginDir in self.extensionsDir.iterdir():
+            if not pluginDir.is_dir():
                 continue
 
-            pydFile = os.path.join(pluginDir, f'{folder}.pyd')
-            pyFile = os.path.join(pluginDir, f'{folder}.py')
+            folder = pluginDir.name
+            pydFile = pluginDir / f'{folder}.pyd'
+            pyFile = pluginDir / f'{folder}.py'
 
             entryType = None
-            if os.path.exists(pydFile):
+            if pydFile.exists():
                 entryType = 'PYD 闭源'
-            elif os.path.exists(pyFile):
+            elif pyFile.exists():
                 entryType = 'PY 源码'
 
             if not entryType:
@@ -1084,7 +1077,7 @@ class MainWindow:
         self.executePlugin(targetPlugin)
 
     def executePlugin(self, pluginInfo):
-        pluginDir = pluginInfo['dirPath']
+        pluginDir = Path(pluginInfo['dirPath'])
         folderName = pluginInfo['folderName']
         progId = self.comProgIdMap[self.comCombo.get()]
 

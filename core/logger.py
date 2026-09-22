@@ -8,6 +8,7 @@ copyright:  Copyright (c) 2026 IYATT-yx.
 import logging
 import os
 from logging.handlers import RotatingFileHandler
+from pathlib import Path
 
 from core import constants
 
@@ -27,9 +28,8 @@ class AppLogger:
     '''日志管理封装（包含调用源头追溯与日志轮转）'''
 
     @staticmethod
-    def setupLogger(logFileName=constants.Path.log, maxBytes=5*1024*1024, backupCount=3):
-        logFilePath = os.path.join(constants.Path.appDir, logFileName)
-        os.makedirs(os.path.dirname(logFilePath), exist_ok=True)
+    def setupLogger(logFile: Path=constants.Path.logFile, maxBytes=5*1024*1024, backupCount=3):
+        os.makedirs(logFile.parent, exist_ok=True)
 
         logging.setLoggerClass(CustomLogger)
 
@@ -43,7 +43,7 @@ class AppLogger:
         )
 
         file_handler = RotatingFileHandler(
-            logFilePath, maxBytes=maxBytes, backupCount=backupCount, encoding='utf-8'
+            logFile, maxBytes=maxBytes, backupCount=backupCount, encoding='utf-8'
         )
         file_handler.setFormatter(log_format)
         logger.addHandler(file_handler)

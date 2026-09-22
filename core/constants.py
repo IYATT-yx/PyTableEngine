@@ -7,19 +7,23 @@ copyright:  Copyright (c) 2026 IYATT-yx.
 '''
 import os
 import sys
+import pathlib
 
 class Path:
     isPackaged = '__compiled__' in globals()
-    appDir = os.path.dirname(os.path.abspath(sys.argv[0]))
-    config = os.path.join(appDir, 'config.ini')
-    log = os.path.join(appDir, 'logs', 'PyTableEngine.log')
-    vendor = os.path.join(appDir, 'vendor')
-    extensions = os.path.join(appDir, 'extensions')
-    cache = os.path.join(appDir, 'cache')
-    repositoryIndexFile = os.path.join(cache, 'index.json')
-    pythonEmbedDir = os.path.join(appDir, 'runtime')
-    pythonEmbed = os.path.join(pythonEmbedDir, 'python.exe')
-    
+
+    appDir = pathlib.Path(sys.argv[0]).resolve().parent
+    configFile = appDir / 'config.ini'
+    logFile = appDir / 'logs' / 'PyTableEngine.log'
+    vendorDir = appDir / 'vendor'
+    extensionsDir = appDir / 'extensions'
+    cacheDir = appDir / 'cache'
+    repositoryIndexFile = cacheDir / 'index.json'
+    pythonEmbedDir = appDir / 'runtime'
+    pythonEmbedFile = pythonEmbedDir / 'python.exe'
+
+class Config:
+    disabledPlugins = 'disabled_plugins'
 
 class Command:
     argv0 = os.path.abspath(sys.argv[0])

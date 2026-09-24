@@ -30,7 +30,7 @@ python.exe -m pip install --upgrade pip
 pip install nuitka==4.2.1
 pip install -r requirements.txt
 
-python .\savebuildtime.py
+Set-Content -Path ".\buildtime.py" -Value "buildTime = '$(Get-Date -Format 'yyyyMMdd_HHmmss')'" -Encoding UTF8
 
 $embedScript = ".\SetupEmbedPython.ps1"
 

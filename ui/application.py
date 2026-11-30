@@ -357,11 +357,6 @@ class MainWindow:
         )
         self.searchEntry.pack(side=tk.LEFT, padx=5)
 
-        self.killBtn = ttk.Button(
-            searchFrame, text='清理残留进程', command=self.killGhostProcesses
-        )
-        self.killBtn.pack(side=tk.RIGHT, padx=5)
-
         self.toggleBtn = ttk.Button(
             searchFrame, text='切换启用/禁用', command=self.togglePluginState
         )
@@ -567,7 +562,6 @@ class MainWindow:
             allPids = self.getProcessPidsByExeName(targetExe, creationFlags)
             if not allPids:
                 self.appendLog(f"未发现正在运行的 {targetExe} 进程。", level='INFO')
-                messagebox.showinfo("无需清理", f"当前后台没有正在运行的 {appName} 进程。", parent=self.root)
                 return
 
             # 逐个 PID 深度排查，挑选出“真正没有 UI 界面”的幽灵 PID
@@ -583,11 +577,6 @@ class MainWindow:
             # 如果全是前台进程，不进行任何清理操作
             if not ghostPids:
                 self.appendLog(f"检测到 {len(allPids)} 个 {appName} 实例，但全部含有前台界面，取消清理操作。", level='INFO')
-                messagebox.showinfo(
-                    "无需清理", 
-                    f"检测到 {len(allPids)} 个 {appName} 进程，且全都在前台正常显示。\n未发现后台卡死的幽灵进程。", 
-                    parent=self.root
-                )
                 return
 
             # 执行清理：仅 Kill 确定无UI的 PID
@@ -599,18 +588,10 @@ class MainWindow:
                     killedCount += 1
 
             self.appendLog(f"清理完成：已强行结束 {killedCount} 个后台幽灵进程 (PID: {ghostPids})，保留前台进程 {len(userActivePids)} 个。", level='SUCCESS')
-            messagebox.showinfo(
-                "清理成功", 
-                f"已成功杀死 {killedCount} 个残留的后台幽灵进程！\n\n"
-                f"安全保留前台正在使用的表格窗口：{len(userActivePids)} 个。\n"
-                "现在您可以再次点击【测试/连接 COM】。", 
-                parent=self.root
-            )
 
         except Exception as e:
             self.appendLog(f"清理幽灵进程失败: {e}", level='ERROR')
             messagebox.showerror("错误", f"清理失败:\n{e}", parent=self.root)
-
 
     def isProcessHasUiWindow(self, pid):
         '''判断指定 PID 是否拥有前台可见的 GUI 界面窗口'''
@@ -1077,6 +1058,7 @@ class MainWindow:
         self.executePlugin(targetPlugin)
 
     def executePlugin(self, pluginInfo):
+        self.killGhostProcesses()
         pluginDir = Path(pluginInfo['dirPath'])
         folderName = pluginInfo['folderName']
         progId = self.comProgIdMap[self.comCombo.get()]
